@@ -139,4 +139,163 @@ ON u.Id = sp.UserId
 ORDER BY [Final Score] DESC, [Student No]
 
 
+-- task 09
+
+SELECT
+
+c.Title AS Course,
+cm.Title AS Module,
+l.Title AS Lesson,
+COALESCE(l.EstimatedMinutes,0) AS Minutes,
+	CASE
+		WHEN cm.id IS NULL THEN 'Module Missing'
+		WHEN l.id IS NULL THEN 'Lesson Missing'
+		WHEN l.IsPublished = 0 THEN 'Draft'
+		ELSE 'Ready'
+	END AS Status
+
+FROM academic.Courses AS c
+LEFT JOIN content.CourseModules AS cm
+ON c.id = cm.CourseId
+LEFT JOIN content.Lessons AS l
+ON l.ModuleId = cm.Id
+ORDER BY c.Title, c.Id, cm.SortOrder, l.SortOrder
+
+
+-- task 10
+
+SELECT 
+
+	ip.EmployeeNumber AS [Employee No],
+	u.FirstName + ' ' + u.LastName AS Instructor,
+	ip.AcademicTitle AS Title,
+	c.Title AS Course,
+	s.SectionCode  AS Section,
+	DATEDIFF(MONTH, ip.HireDate, SYSUTCDATETIME()) AS MonthsOfService,
+	CASE WHEN si.IsPrimary = 1 THEN N'lead Instructor'
+		 ELSE 'Supporting Instructor' END AS Responsiblity
+
+FROM [identity].InstructorProfiles AS ip
+JOIN [identity].Users AS u
+ON ip.UserId = u.Id
+JOIN delivery.SectionInstructors AS si
+ON u.Id = InstructorId
+JOIN delivery.Sections AS s 
+ON s.Id = si.SectionId
+JOIN academic.Courses AS c
+ON c.Id = s.CourseId
+ORDER BY MonthsOfService DESC, Instructor DESC
+
+
+-- task 11
+
+SELECT
+
+	sp.StudentNumber AS [Student No],
+	u.FirstName + ' ' + u.LastName AS Name,
+	c.Code AS Code,
+	c.Title AS Course,
+	s.SectionCode AS Section,
+	c.PassingScore AS [Pass Mark],
+	e.FinalScore AS Score,
+	e.FinalScore - c.PassingScore AS [Difference],
+
+	    CASE WHEN e.FinalScore IS NULL               THEN 'Pending'
+             WHEN e.FinalScore >= c.PassingScore     THEN 'Passed'  
+             ELSE 'Failed'
+        END    AS Result
+
+FROM delivery.Enrollments AS e
+INNER JOIN [identity].StudentProfiles AS sp ON sp.Id = e.StudentId     
+INNER JOIN [identity].Users AS u            ON u.Id  = sp.UserId
+INNER JOIN delivery.Sections AS s           ON s.Id  = e.SectionId
+INNER JOIN academic.Courses AS c            ON c.Id  = s.CourseId
+ORDER BY Course, Score DESC
+
+-- task 12
+
+SELECT  
+		c.Title   AS Course,
+        s.SectionCode AS Section,
+        s.Capacity AS Capacity,
+        COUNT(*) AS SeatsTaken,
+        s.Capacity - COUNT(*)  AS SeatsLeft,
+        CASE WHEN s.Capacity = 0 THEN NULL
+             ELSE CAST(100.0 * COUNT(*) / s.Capacity AS decimal(10,2))
+        END   AS OccupancyPercent
+FROM    delivery.Sections      AS s
+JOIN    academic.Courses       AS c  ON c.Id = s.CourseId
+JOIN    delivery.Enrollments   AS e  ON e.SectionId = s.Id
+JOIN    ref.EnrollmentStatuses AS st ON st.Id = e.EnrollmentStatusId
+                                    AND st.CountsTowardCapacity = 1
+WHERE   c.IsActive = 1
+GROUP BY s.Id, c.Title, s.SectionCode, s.Capacity
+HAVING  COUNT(*) >= 20
+ORDER BY OccupancyPercent DESC, s.SectionCode ASC;
+
+
+-- Task 13
+SELECT  c.Code AS Code,
+        c.Title  AS Course,
+        COUNT(*) AS Graded,
+        MAX(e.FinalScore) AS Highest,
+        MIN(e.FinalScore) AS Lowest,
+        CAST(AVG(e.FinalScore) AS decimal(10,2)) AS Average,
+        SUM(CASE WHEN e.FinalScore >= c.PassingScore THEN 1 ELSE 0 END) AS Passed,
+        SUM(CASE WHEN e.FinalScore <  c.PassingScore THEN 1 ELSE 0 END) AS Failed
+FROM    academic.Courses     AS c
+JOIN    delivery.Sections    AS s ON s.CourseId  = c.Id
+JOIN    delivery.Enrollments AS e ON e.SectionId = s.Id
+WHERE   c.IsActive = 1
+  AND   e.FinalScore IS NOT NULL
+GROUP BY c.Id, c.Code, c.Title, c.PassingScore
+HAVING  COUNT(*) >= 10
+   AND  AVG(e.FinalScore) >= 85
+ORDER BY AVG(e.FinalScore) DESC, c.Code ASC;
+
+-- task 14
+
+SELECT 
+		YEAR(e.EnrolledAtUtc) AS Year,
+        MONTH(e.EnrolledAtUtc) AS Month#,
+        DATENAME(MONTH, e.EnrolledAtUtc) AS Month,
+        COUNT(*) AS Enrollments,
+        COUNT(DISTINCT e.StudentId) AS Students,
+        COUNT(DISTINCT s.CourseId)  AS Courses
+
+FROM    delivery.Enrollments AS e
+JOIN    delivery.Sections    AS s ON s.Id = e.SectionId
+WHERE   e.EnrolledAtUtc >= DATEFROMPARTS(YEAR(SYSUTCDATETIME()),     1, 1)
+  AND   e.EnrolledAtUtc <  DATEFROMPARTS(YEAR(SYSUTCDATETIME()) + 1, 1, 1)
+GROUP BY YEAR(e.EnrolledAtUtc), MONTH(e.EnrolledAtUtc), DATENAME(MONTH, e.EnrolledAtUtc)
+HAVING  COUNT(*) >= 20
+ORDER BY Year ASC, Month# ASC;
+
+-- task 15
+SELECT 
+		c.Code  AS Code,
+        c.Title AS Course,
+        c.Price AS Price
+
+FROM    academic.Courses AS c
+WHERE   c.IsActive = 1
+  AND   c.Price > (SELECT AVG(Price) FROM academic.Courses WHERE IsActive = 1)
+ORDER BY c.Price DESC, c.Code ASC;
+
+
+-- Task 16
+SELECT
+		c.Code AS Code,
+        c.Title AS Course,
+        c.CreditHours AS [Credit Hours],
+        CAST(c.Price AS INT) AS Price
+FROM    academic.Courses AS c
+WHERE   c.IsActive = 1
+  AND   c.CreditHours IN (SELECT DISTINCT TOP (2) CreditHours   
+                          FROM   academic.Courses
+                          WHERE  IsActive = 1
+                          ORDER BY CreditHours DESC)
+ORDER BY c.CreditHours DESC, c.Price DESC, c.Code ASC;
+
+
 

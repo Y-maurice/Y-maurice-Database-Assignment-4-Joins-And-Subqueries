@@ -220,9 +220,7 @@ SELECT
         s.Capacity AS Capacity,
         COUNT(*) AS SeatsTaken,
         s.Capacity - COUNT(*)  AS SeatsLeft,
-        CASE WHEN s.Capacity = 0 THEN NULL
-             ELSE CAST(100.0 * COUNT(*) / s.Capacity AS decimal(10,2))
-        END   AS OccupancyPercent
+       CAST(100.0 * COUNT(*) / NULLIF(s.Capacity, 0) AS DECIMAL(10,2)) AS OccupancyPercent
 FROM    delivery.Sections      AS s
 JOIN    academic.Courses       AS c  ON c.Id = s.CourseId
 JOIN    delivery.Enrollments   AS e  ON e.SectionId = s.Id
@@ -231,8 +229,7 @@ JOIN    ref.EnrollmentStatuses AS st ON st.Id = e.EnrollmentStatusId
 WHERE   c.IsActive = 1
 GROUP BY s.Id, c.Title, s.SectionCode, s.Capacity
 HAVING  COUNT(*) >= 20
-ORDER BY OccupancyPercent DESC, s.SectionCode ASC;
-
+ORDER BY OccupancyPercent DESC, s.SectionCode ASC, c.Title ASC
 
 -- Task 13
 SELECT  c.Code AS Code,
@@ -243,22 +240,20 @@ SELECT  c.Code AS Code,
         CAST(AVG(e.FinalScore) AS decimal(10,2)) AS Average,
         SUM(CASE WHEN e.FinalScore >= c.PassingScore THEN 1 ELSE 0 END) AS Passed,
         SUM(CASE WHEN e.FinalScore <  c.PassingScore THEN 1 ELSE 0 END) AS Failed
-FROM    academic.Courses     AS c
-JOIN    delivery.Sections    AS s ON s.CourseId  = c.Id
-JOIN    delivery.Enrollments AS e ON e.SectionId = s.Id
-WHERE   c.IsActive = 1
-  AND   e.FinalScore IS NOT NULL
+FROM academic.Courses AS c
+INNER JOIN delivery.Sections AS s    ON s.CourseId  = c.Id
+INNER JOIN delivery.Enrollments AS e ON e.SectionId = s.Id
+WHERE e.FinalScore IS NOT NULL                         
 GROUP BY c.Id, c.Code, c.Title, c.PassingScore
-HAVING  COUNT(*) >= 10
-   AND  AVG(e.FinalScore) >= 85
-ORDER BY AVG(e.FinalScore) DESC, c.Code ASC;
+HAVING COUNT(*) >= 10 AND AVG(e.FinalScore) >= 85     
+ORDER BY Average DESC, Code ASC;
 
 -- task 14
 
 SELECT 
 		YEAR(e.EnrolledAtUtc) AS Year,
-        MONTH(e.EnrolledAtUtc) AS Month#,
-        DATENAME(MONTH, e.EnrolledAtUtc) AS Month,
+        MONTH(e.EnrolledAtUtc) AS MonthNumber,
+        FORMAT(DATEFROMPARTS(YEAR(e.EnrolledAtUtc), MONTH(e.EnrolledAtUtc), 1), 'MMMM', 'en-US') AS Month,
         COUNT(*) AS Enrollments,
         COUNT(DISTINCT e.StudentId) AS Students,
         COUNT(DISTINCT s.CourseId)  AS Courses
@@ -267,15 +262,16 @@ FROM    delivery.Enrollments AS e
 JOIN    delivery.Sections    AS s ON s.Id = e.SectionId
 WHERE   e.EnrolledAtUtc >= DATEFROMPARTS(YEAR(SYSUTCDATETIME()),     1, 1)
   AND   e.EnrolledAtUtc <  DATEFROMPARTS(YEAR(SYSUTCDATETIME()) + 1, 1, 1)
-GROUP BY YEAR(e.EnrolledAtUtc), MONTH(e.EnrolledAtUtc), DATENAME(MONTH, e.EnrolledAtUtc)
+GROUP BY YEAR(e.EnrolledAtUtc), MONTH(e.EnrolledAtUtc)
 HAVING  COUNT(*) >= 20
-ORDER BY Year ASC, Month# ASC;
+ORDER BY Year ASC, MonthNUmber ASC;
 
 -- task 15
 SELECT 
 		c.Code  AS Code,
         c.Title AS Course,
-        c.Price AS Price
+        c.Price AS Price,
+		'EGP'   AS Currency
 
 FROM    academic.Courses AS c
 WHERE   c.IsActive = 1
@@ -298,4 +294,51 @@ WHERE   c.IsActive = 1
 ORDER BY c.CreditHours DESC, c.Price DESC, c.Code ASC;
 
 
+-- Task 17
+SELECT  c.Code                          AS Code,
+        c.Title                         AS Course,
+        CAST(c.CreditHours AS INT)      AS CreditHours,
+        CAST(c.Price AS DECIMAL(10,2))  AS Price
+FROM academic.Courses AS c
+WHERE c.IsActive = 1
+  AND c.Price = (SELECT MAX(c2.Price)                          
+                 FROM academic.Courses AS c2
+                 WHERE c2.IsActive = 1
+                   AND c2.Price < (SELECT MAX(c3.Price)        
+                                   FROM academic.Courses AS c3
+                                   WHERE c3.IsActive = 1))
+ORDER BY c.CreditHours DESC, c.Title ASC, c.Code ASC;
+
+
+-- Task 18
+SELECT  UPPER(d.Name)                   AS Department,   
+        c.Code                          AS Code,
+        c.Title                         AS Title,
+        CAST(c.Price AS DECIMAL(10,2))  AS Price,
+        'EGP'                           AS Currency
+FROM academic.Courses AS c
+INNER JOIN academic.Departments AS d ON d.Id = c.DepartmentId
+WHERE c.IsActive = 1
+  AND NOT EXISTS (SELECT 1
+                  FROM academic.Courses AS c2
+                  WHERE c2.DepartmentId = c.DepartmentId  
+                    AND c2.IsActive = 1                    
+                    AND c2.Price > c.Price)                
+ORDER BY d.Name ASC, c.Title ASC, c.Code ASC;
+
+
+-- Task 19
+SELECT  d.Name AS Department,
+        COUNT(*) AS GradedCourses,
+        CAST(AVG(ca.CourseAverage) AS DECIMAL(10,2))  AS DepartmentAverage
+FROM (SELECT s.CourseId,
+             AVG(e.FinalScore) AS CourseAverage          -- one average per course
+      FROM delivery.Enrollments AS e
+      INNER JOIN delivery.Sections AS s ON s.Id = e.SectionId
+      WHERE e.FinalScore IS NOT NULL                     
+      GROUP BY s.CourseId) AS ca
+INNER JOIN academic.Courses AS c     ON c.Id = ca.CourseId
+INNER JOIN academic.Departments AS d ON d.Id = c.DepartmentId
+GROUP BY d.Id, d.Name                                    -- average of the course averages
+ORDER BY DepartmentAverage DESC, Department ASC;
 
